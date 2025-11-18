@@ -1,0 +1,7 @@
+# Necessary packages for rasberryPi_dry_contact_logger.py
+
+
+pandas>=2.0.0
+odmfclient
+python-dotenv
+RPi.GPIO

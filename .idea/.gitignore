@@ -1,0 +1,44 @@
+# -------------------------
+# JetBrains / PyCharm Stuff
+# -------------------------
+/shelf/
+/workspace.xml
+/httpRequests/
+/dataSources/
+/dataSources.local.xml
+
+# -------------------------
+# Python environments
+# -------------------------
+.venv/
+venv/
+env/
+
+# Python cache
+__pycache__/
+*.pyc
+
+# -------------------------
+# Sensitive info
+# -------------------------
+.env
+.env.*
+
+# -------------------------
+# Generated data logs
+# -------------------------
+log_data/
+*.csv
+*.parquet
+*.log
+
+# -------------------------
+# OS junk
+# -------------------------
+.DS_Store
+Thumbs.db
+
+# -------------------------
+# VSCode (falls du irgendwann „untreu“ wirst)
+# -------------------------
+.vscode/
