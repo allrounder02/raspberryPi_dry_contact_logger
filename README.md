@@ -143,11 +143,6 @@ The logger uploads data using the ODMF client:
 url = "https://data.fb09.uni-giessen.de/ifz"
 ```
 
-Error handling includes:
-- Connection errors  
-- Timeouts  
-- ODMF validation errors  
-- Authentication failures  
 
 Each upload attempt is logged in `fridge_logger.log`.
 
@@ -192,7 +187,10 @@ sudo systemctl start fridge-logger
 ```bash
 @reboot python3 /home/pi/dry_logger/main.py &
 ```
+---
+## GPIO-Setup
 
+- check out pin **-hier noch eine Erklärung einfügen!!! -**
 ---
 ## 👤 Authors
 

@@ -1,0 +1,37 @@
+<html>
+<head>
+    <meta http-equiv="refresh" content="3">
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            padding: 20px;
+        }
+        table {
+            border-collapse: collapse;
+            width: 350px;
+        }
+        th, td {
+            padding: 10px;
+            border: 1px solid #444;
+            font-size: 1.2em;
+        }
+        .green {
+            background: green;
+            color: white;
+            text-align: center;
+        }
+        .red {
+            background: red;
+            color: white;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+    <h2>Fridge Status Dashboard</h2>
+    <table>
+        <tr><th>Fridge</th><th>Status</th></tr>
+        {rows}
+    </table>
+</body>
+</html>

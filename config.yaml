@@ -41,57 +41,12 @@
 # =============================================================================
 
 gpio:
-  Fridge_01: 2
-  Fridge_02: 3
-  Fridge_03: 4
-  Fridge_04: 5
-  Fridge_05: 6
-  Fridge_06: 7
-  Fridge_07: 8
-  Fridge_08: 9
-  Fridge_09: 10
-  Fridge_10: 11
-  Fridge_11: 12
-  Fridge_12: 13
-  Fridge_13: 16
-  Fridge_14: 17
-  Fridge_15: 18
-  Fridge_16: 19
-  Fridge_17: 20
-  Fridge_18: 21
-  Fridge_19: 22
-  Fridge_20: 23
-  Fridge_21: 24
-  Fridge_22: 25
-  Fridge_23: 26
-  Fridge_24: 27
+  fridge_1: 24
+  fridge_2: 25
 
 datasets:
-  Fridge_01: 1001
-  Fridge_02: 1002
-  Fridge_03: 1003
-  Fridge_04: 1004
-  Fridge_05: 1005
-  Fridge_06: 1006
-  Fridge_07: 1007
-  Fridge_08: 1008
-  Fridge_09: 1009
-  Fridge_10: 1010
-  Fridge_11: 1011
-  Fridge_12: 1012
-  Fridge_13: 1013
-  Fridge_14: 1014
-  Fridge_15: 1015
-  Fridge_16: 1016
-  Fridge_17: 1017
-  Fridge_18: 1018
-  Fridge_19: 1019
-  Fridge_20: 1020
-  Fridge_21: 1021
-  Fridge_22: 1022
-  Fridge_23: 1023
-  Fridge_24: 1024
+  fridge_1: 37
+  fridge_2: 38
 
 upload:
   interval: 30
-
