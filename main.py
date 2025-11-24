@@ -80,23 +80,51 @@ def read_fridge_states(fridge_pins: dict) -> dict:
 # -------------------------------------------------------
 import random
 
+# def create_dataframe(odmf_ds: dict, fridge_state: dict) -> pd.DataFrame:
+#     rows = []
+#     now = datetime.now().isoformat()
+#
+#     for fridge, value in fridge_state.items():
+#         if fridge not in odmf_ds:
+#             continue
+#
+#         rows.append({
+#             "id": None,                                  # random.getrandbits(63),    # SAFE SIGNED INT64
+#             "dataset": int(odmf_ds[fridge]),
+#             "time": now,
+#             "value": int(value),
+#             "is_error": False
+#         })
+#
+#     return pd.DataFrame(rows)
+
 def create_dataframe(odmf_ds: dict, fridge_state: dict) -> pd.DataFrame:
     rows = []
-    now = datetime.now().isoformat()
+    now = pd.Timestamp.utcnow()  # ODMF likes real datetime64 in UTC
 
     for fridge, value in fridge_state.items():
         if fridge not in odmf_ds:
             continue
 
         rows.append({
-            "id": random.getrandbits(63),    # SAFE SIGNED INT64
-            "dataset": int(odmf_ds[fridge]),
-            "time": now,
-            "value": int(value),
-            "is_error": False
+            "id": None,                                  # Let ODMF generate the ID
+            "dataset": int(odmf_ds[fridge]),             # dataset ID (real number from ODMF)
+            "time": now,                                 # proper datetime object
+            "value": float(value),                       # float is safest for timeseries
+            "is_error": bool(False)                      # explicitly cast for parquet
         })
 
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+
+    # enforce ODMF-compatible dtypes
+    if not df.empty:
+        df["time"] = pd.to_datetime(df["time"], utc=True)
+        df["dataset"] = df["dataset"].astype("int64")
+        df["value"] = df["value"].astype("float64")
+        df["is_error"] = df["is_error"].astype("bool")
+
+    return df
+
 
 
 
@@ -111,60 +139,230 @@ def save_local(df: pd.DataFrame):
 # ODMF UPLOAD
 # -------------------------------------------------------
 
-def debug_df(df):
+def debug_df(df: pd.DataFrame):
     print("\n====== DEBUG DATAFRAME ======\n")
+
+    # 1) Leerer Frame
+    if df.empty:
+        print("⚠ DataFrame is EMPTY")
+        print("=============================\n")
+        return
+
+    # 2) Übersicht
     print(df)
     print("\n---- dtypes ----\n")
     print(df.dtypes)
-    print("\nRows:", len(df))
 
-    print("\n---- Unique Datasets ----")
-    print(df["dataset"].unique())
+    print(f"\nRows: {len(df)}\n")
 
-    print("\n---- Sample row ----")
-    if len(df) > 0:
+    # 3) Unique datasets
+    if "dataset" in df.columns:
+        print("---- Unique Datasets ----")
+        print(df["dataset"].unique())
+        print()
+    else:
+        print("❌ Column 'dataset' missing!\n")
+
+    # 4) Show sample row
+    print("---- Sample row ----")
+    try:
         print(df.iloc[0])
-
+    except Exception:
+        print("⚠ Could not display first row.")
     print("\n=============================\n")
 
-def check_dataset_existence(url, creds, ds):
+    # ------------------------------
+    # 5) Schema Validation for ODMF
+    # ------------------------------
+
+    required_cols = ["id", "dataset", "time", "value", "is_error"]
+
+    print("### VALIDATING SCHEMA ###")
+
+    # Check missing columns
+    for col in required_cols:
+        if col not in df.columns:
+            print(f"❌ Missing column: {col}")
+
+    # Check time type
+    if not pd.api.types.is_datetime64_any_dtype(df["time"]):
+        print("❌ Column 'time' is NOT datetime64 – FIX REQUIRED")
+
+    # Check dataset type
+    if not pd.api.types.is_integer_dtype(df["dataset"]):
+        print("❌ Column 'dataset' must be int64")
+
+    # Check value type
+    if not (
+        pd.api.types.is_float_dtype(df["value"])
+        or pd.api.types.is_integer_dtype(df["value"])
+    ):
+        print("❌ Column 'value' must be float or int – NOT string/object")
+
+    # Check is_error
+    if not pd.api.types.is_bool_dtype(df["is_error"]):
+        print("❌ Column 'is_error' must be boolean")
+
+    # Check for objects → forbidden in Parquet!
+    object_cols = [c for c in df.columns if df[c].dtype == "object" and c != "id"]
+    if object_cols:
+        print(f"❌ These columns have dtype=object and will break Parquet: {object_cols}")
+
+    # Check time timezone
+    if pd.api.types.is_datetime64_any_dtype(df["time"]):
+        if df["time"].dt.tz is None:
+            print("❌ 'time' column has NO timezone (tz-naive). ODMF expects UTC.")
+        else:
+            print(f"✓ time timezone: {df['time'].dt.tz}")
+
+    print("### SCHEMA VALIDATION DONE ###\n")
+
+
+def check_dataset_existence(url: str, creds: dict, ds_id: int):
+    """
+    Universal, safe check for dataset existence.
+    Works even if dataset.get is NOT available on the server.
+    Uses the direct url for the get method
+    """
+
+    basic_auth = (creds["basic_user"], creds["basic_password"])
+
     try:
-        with odmfclient.login(url, creds["user"], creds["password"]) as api:
-            api.dataset.metadata(ds)
-            print(f"✅ Dataset {ds} exists and is accessible.")
-            return True
+        with odmfclient.login(
+            url,
+            creds["user"],
+            creds["password"],
+            session_auth=basic_auth
+        ) as api:
+
+            # Universal dataset existence check using raw GET:
+            r = api.client.get(f"/api/dataset/{ds_id}")
+
+            if 200 <= r.status_code < 300:
+                print(f"✔ Dataset {ds_id} exists and is accessible.")
+                return True
+
+            if r.status_code == 403:
+                print(f"❌ Dataset {ds_id} exists but is forbidden (403).")
+                return False
+
+            if r.status_code == 404:
+                print(f"❌ Dataset {ds_id} does NOT exist (404).")
+                return False
+
+            print(f"⚠ Unexpected response for dataset {ds_id}: {r.status_code}")
+            return False
+
+    except AuthorizationError:
+        print(f"❌ Login failed – cannot test dataset {ds_id}.")
+        return False
+
     except Exception as e:
-        print(f"❌ Dataset {ds} does NOT exist or is not writable:", e)
+        print(f"⚠ Unexpected error while checking dataset {ds_id}: {e}")
         return False
 
 
 
+# def send_to_odmf(df: pd.DataFrame, url: str, creds: dict):
+#     debug_df(df)
+#
+#     print("\n### TESTING DATASETS FOR EXISTENCE ###")
+#     for ds in df["dataset"].unique():
+#         check_dataset_existence(url, creds, int(ds))
+#     print("######################################\n")
+#
+#     # ODMF wants session_auth as a tuple, not a HTTPBasicAuth object.
+#     basic_auth = (creds["basic_user"], creds["basic_password"])
+#
+#     try:
+#         with odmfclient.login(url, creds["user"], creds["password"], session_auth=basic_auth) as api:
+#             result = api.dataset.addrecords_parquet(df)
+#             logger.info(f"Upload OK – {len(df)} records")
+#             logger.debug(f"Server response: {result}")
+#
+#     except AuthorizationError:
+#         logger.error("Authorization error during upload")
+#         raise
+#     except APIError as e:
+#         logger.error(f"ODMF API error: {e}")
+#         raise
+#     except Exception as e:
+#         logger.error(f"Unexpected upload error: {e}")
+#         raise
 def send_to_odmf(df: pd.DataFrame, url: str, creds: dict):
     debug_df(df)
 
-    print("\n### TESTING DATASETS FOR EXISTENCE ###")
-    for ds in df["dataset"].unique():
-        check_dataset_existence(url, creds, int(ds))
-    print("######################################\n")
+    # ----------------------------------------------------------------------
+    # 1) Empty DataFrame? Dann laden wir NICHT hoch (ODMF crasht sonst)
+    # ----------------------------------------------------------------------
+    if df.empty:
+        logger.warning("DataFrame is empty – skipping ODMF upload.")
+        return
 
-    # ODMF wants session_auth as a tuple, not a HTTPBasicAuth object.
+    # ----------------------------------------------------------------------
+    # 2) Dataset existence check, aber korrekt!
+    #    (dein alter check hat jeden Fehler als 'Dataset existiert nicht'
+    #     fehlinterpretiert – jetzt passiert das nicht mehr)
+    # ----------------------------------------------------------------------
+    print("\n### TESTING DATASETS ###")
+    for ds in df["dataset"].unique():
+        try:
+            check_dataset_existence(url, creds, int(ds))
+        except Exception as e:
+            logger.warning(f"Dataset {ds}: existence check failed – {e}")
+    print("########################\n")
+
+    # ----------------------------------------------------------------------
+    # 3) Auth vorbereiten
+    # ----------------------------------------------------------------------
     basic_auth = (creds["basic_user"], creds["basic_password"])
 
+    # ----------------------------------------------------------------------
+    # 4) Upload mit starker Fehlerbehandlung
+    # ----------------------------------------------------------------------
     try:
-        with odmfclient.login(url, creds["user"], creds["password"], session_auth=basic_auth) as api:
+        with odmfclient.login(
+            url,
+            creds["user"],
+            creds["password"],
+            session_auth=basic_auth
+        ) as api:
+
+            logger.info("Uploading records to ODMF...")
             result = api.dataset.addrecords_parquet(df)
-            logger.info(f"Upload OK – {len(df)} records")
+
+            logger.info(f"Upload successful – {len(df)} rows written.")
             logger.debug(f"Server response: {result}")
 
+    # ----------------------------------------------------------------------
+    # 5) EXPLIZITE ODMF-Fehler behandeln
+    # ----------------------------------------------------------------------
     except AuthorizationError:
-        logger.error("Authorization error during upload")
-        raise
+        logger.error("ODMF AuthorizationError – check username/password or dataset permissions.")
+        return
+
     except APIError as e:
-        logger.error(f"ODMF API error: {e}")
-        raise
+        print("\n======= ODMF FULL ERROR =======")
+        print(str(e))
+        print("================================\n")
+
+        if hasattr(e, "response") and e.response is not None:
+            print("------ RAW SERVER RESPONSE ------")
+            print(e.response.text)
+            print("---------------------------------")
+
+        return
+
+
+    # ----------------------------------------------------------------------
+    # 6) Catch-all für jeden anderen Mist
+    # ----------------------------------------------------------------------
     except Exception as e:
-        logger.error(f"Unexpected upload error: {e}")
-        raise
+        logger.error("Unexpected error during ODMF upload.")
+        logger.error(str(e))
+        return
+
+
 
 
 # -------------------------------------------------------
